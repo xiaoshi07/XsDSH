@@ -209,8 +209,9 @@ class _PetStageState extends ConsumerState<PetStage> {
 /// What the page's conversation is doing, for [_FocusReporter] (null: a new chat).
 final _pageFocusProvider = Provider.autoDispose.family<PetFocus?, String?>((ref, id) {
   if (id == null) return null;
-  final host = ref.watch(activeHostProvider);
-  if (identical(host, null)) return null;
+  final dynamic hostValue = ref.watch(activeHostProvider);
+  if (hostValue is! HostRef) return null;
+  final HostRef host = hostValue;
   final compacting = ref.watch(petCompactingProvider(id));
   final activity = ref.watch(runActivityProvider(id));
   return ref.watch(chatProvider(id).select((s) => petFocusOf(host, id, s, activity, compacting: compacting)));
