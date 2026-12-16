@@ -21,9 +21,10 @@ log="$(mktemp)"
   fail "flutter couldn't write the configuration: $(tail -3 "$log")"
   exit 1
 }
+mkdir -p "$RUNNER_TEMP/symbols"
 xcodebuild archive -workspace app/ios/Runner.xcworkspace -scheme Runner -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO >"$log" 2>&1
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SPLIT_DEBUG_INFO="$RUNNER_TEMP/symbols" >"$log" 2>&1
 status=$?
 tail -5 "$log"
 if [ "$status" -ne 0 ]; then
@@ -117,5 +118,6 @@ cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
 (cd "$RUNNER_TEMP/ipa" && /usr/bin/ditto -c -k --keepParent Payload "$RUNNER_TEMP/XsDSH-unsigned.ipa")
 note 'archive ipa' "$(du -h "$RUNNER_TEMP/XsDSH-unsigned.ipa" | cut -f1), unsigned, in the ios-unsigned-ipa artifact"
 
+note 'debug symbols' "$(ls -la "$RUNNER_TEMP/symbols" 2>/dev/null | tr '\n' ' ' | cut -c1-500)"
 note 'archive' "$( [ "$failed" -eq 0 ] && echo 'looks whole' || echo 'see the errors')"
 exit "$failed"
