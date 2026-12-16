@@ -760,7 +760,10 @@ final petPendingProvider = Provider<List<PetPending>>((ref) {
   final host = ref.watch(activeHostProvider);
   final hostPending = ref.watch(petHostPendingProvider);
   final pending = ref.watch(pendingInteractionsProvider);
-  final focus = ref.watch(petFocusProvider);
+  final rawPetFocus = ref.watch(petFocusProvider);
+  // A PetFocus whose host is missing (runtime null from a transient provider
+  // state) must count as no focus instead of being dereferenced below.
+  final focus = identical(rawPetFocus?.host, null) ? null : rawPetFocus;
   final own = focus?.waitingKey;
   final out = <PetPending>[];
   final covered = <(HostRef, String)>{};
@@ -809,7 +812,8 @@ final petCarryingProvider = NotifierProvider<FlagController, bool>(() => FlagCon
 /// All level signals, excluding DS Bot's private sessions (DS Bot owns its own
 /// inbox and notifications).
 final petSignalsProvider = Provider<PetSignals>((ref) {
-  final rawFocus = ref.watch(petFocusProvider);
+  final rawFocusValue = ref.watch(petFocusProvider);
+  final rawFocus = identical(rawFocusValue?.host, null) ? null : rawFocusValue;
   final skipDsBot = ref.watch(dsBotSessionFilterProvider);
   final focus = rawFocus != null && skipDsBot(rawFocus.host, rawFocus.sessionId) ? null : rawFocus;
   final runs = [
