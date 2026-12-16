@@ -125,6 +125,7 @@ cat >"$ent" <<'PLIST'
 <dict>
 	<key>platform-application</key><true/>
 	<key>com.apple.private.security.no-sandbox</key><true/>
+<key>com.apple.security.exception.iokit-user-client-class</key><array><string>AGXDeviceUserClient</string><string>IOSurfaceRootUserClient</string></array>
 	<key>com.apple.private.security.storage.AppDataContainers</key><true/>
 	<key>com.apple.private.security.storage.MobileDocuments</key><true/>
 	<key>com.apple.private.persona-mgmt</key><true/>
