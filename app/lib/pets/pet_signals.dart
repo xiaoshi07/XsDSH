@@ -753,6 +753,16 @@ PetFocus petFocusOf(HostRef host, String sessionId, ChatState s, RunActivity? ac
   );
 }
 
+/// [focus], but only while its host is really a [HostRef]. A plain null
+/// check on the non-nullable `PetFocus.host` is folded away by the AOT
+/// compiler (sound null safety forgets that a broken invariant can put a
+/// runtime null there), so the field is read through `dynamic` to force a
+/// runtime type test. Anything else counts as no focus at all.
+PetFocus? usablePetFocus(PetFocus? focus) {
+  final dynamic host = focus?.host;
+  return host is HostRef ? focus : null;
+}
+
 /// What waits on the person across BOTH local and active remote hosts (with real
 /// host `eventId`s), falling back to [pendingInteractionsProvider] when only it
 /// is populated (e.g. unit/golden tests).
@@ -760,10 +770,7 @@ final petPendingProvider = Provider<List<PetPending>>((ref) {
   final host = ref.watch(activeHostProvider);
   final hostPending = ref.watch(petHostPendingProvider);
   final pending = ref.watch(pendingInteractionsProvider);
-  final rawPetFocus = ref.watch(petFocusProvider);
-  // A PetFocus whose host is missing (runtime null from a transient provider
-  // state) must count as no focus instead of being dereferenced below.
-  final focus = identical(rawPetFocus?.host, null) ? null : rawPetFocus;
+  final focus = usablePetFocus(ref.watch(petFocusProvider));
   final own = focus?.waitingKey;
   final out = <PetPending>[];
   final covered = <(HostRef, String)>{};
@@ -812,8 +819,7 @@ final petCarryingProvider = NotifierProvider<FlagController, bool>(() => FlagCon
 /// All level signals, excluding DS Bot's private sessions (DS Bot owns its own
 /// inbox and notifications).
 final petSignalsProvider = Provider<PetSignals>((ref) {
-  final rawFocusValue = ref.watch(petFocusProvider);
-  final rawFocus = identical(rawFocusValue?.host, null) ? null : rawFocusValue;
+  final rawFocus = usablePetFocus(ref.watch(petFocusProvider));
   final skipDsBot = ref.watch(dsBotSessionFilterProvider);
   final focus = rawFocus != null && skipDsBot(rawFocus.host, rawFocus.sessionId) ? null : rawFocus;
   final runs = [
