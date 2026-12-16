@@ -163,10 +163,15 @@
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
 	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing._tcp</string>
+		<string>_http._tcp</string>
+		<string>_https._tcp</string>
+		<string>_mcp._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to DSH hosts you choose and, when enabled, this iPhone's local developer service for phone control.</string>
