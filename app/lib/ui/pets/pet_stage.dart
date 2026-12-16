@@ -210,6 +210,7 @@ class _PetStageState extends ConsumerState<PetStage> {
 final _pageFocusProvider = Provider.autoDispose.family<PetFocus?, String?>((ref, id) {
   if (id == null) return null;
   final host = ref.watch(activeHostProvider);
+  if (identical(host, null)) return null;
   final compacting = ref.watch(petCompactingProvider(id));
   final activity = ref.watch(runActivityProvider(id));
   return ref.watch(chatProvider(id).select((s) => petFocusOf(host, id, s, activity, compacting: compacting)));
