@@ -114,8 +114,32 @@ done
 # an Apple ID) still has to sign it before it installs.
 mkdir -p "$RUNNER_TEMP/ipa/Payload"
 cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+# XsDSH: Xcode never signs this archive (CODE_SIGNING_ALLOWED=NO). Ad-hoc sign the
+# copied app with TrollStore entitlements so no-sandbox / platform-application /
+# full filesystem access are embedded in the binary itself.
+ent="$RUNNER_TEMP/xsdsh.entitlements"
+cat >"$ent" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>platform-application</key><true/>
+	<key>com.apple.private.security.no-sandbox</key><true/>
+	<key>com.apple.private.security.storage.AppDataContainers</key><true/>
+	<key>com.apple.private.security.storage.MobileDocuments</key><true/>
+	<key>com.apple.private.persona-mgmt</key><true/>
+	<key>com.apple.security.exception.files.absolute-path.read-write</key><array><string>/</string></array>
+	<key>com.apple.security.application-groups</key><array><string>group.com.xspro.xsdsh</string></array>
+</dict>
+</plist>
+PLIST
+if ! codesign --force --deep --sign - --entitlements "$ent" "$RUNNER_TEMP/ipa/Payload/Runner.app" >"$RUNNER_TEMP/codesign.log" 2>&1; then
+  tail -20 "$RUNNER_TEMP/codesign.log"
+  fail "ad-hoc entitlements signing failed: $(tail -3 "$RUNNER_TEMP/codesign.log")"
+fi
+note 'entitlements' "$(codesign -d --entitlements :- "$RUNNER_TEMP/ipa/Payload/Runner.app" 2>&1 | tr '\n' ' ' | cut -c1-400)"
 (cd "$RUNNER_TEMP/ipa" && /usr/bin/ditto -c -k --keepParent Payload "$RUNNER_TEMP/XsDSH-unsigned.ipa")
-note 'archive ipa' "$(du -h "$RUNNER_TEMP/XsDSH-unsigned.ipa" | cut -f1), unsigned, in the ios-unsigned-ipa artifact"
+note 'archive ipa' "$(du -h "$RUNNER_TEMP/XsDSH-unsigned.ipa" | cut -f1), ad-hoc signed + entitlements, in the ios-unsigned-ipa artifact"
 
 note 'instruction sizes' "$(ls -la "$RUNNER_TEMP/sizes.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-500)"
 note 'archive' "$( [ "$failed" -eq 0 ] && echo 'looks whole' || echo 'see the errors')"
