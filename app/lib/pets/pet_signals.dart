@@ -753,6 +753,25 @@ PetFocus petFocusOf(HostRef host, String sessionId, ChatState s, RunActivity? ac
   );
 }
 
+/// Runtime type reads: the value passes through `dynamic` so the AOT
+/// compiler keeps the check even when the static type already claims
+/// non-nullability (a broken invariant can still put a runtime null in a
+/// non-nullable field).
+HostRef? _hostRefOrNull(Object? value) {
+  final dynamic v = value;
+  return v is HostRef ? v : null;
+}
+
+String? _stringOrNull(Object? value) {
+  final dynamic v = value;
+  return v is String ? v : null;
+}
+
+bool? _boolOrNull(Object? value) {
+  final dynamic v = value;
+  return v is bool ? v : null;
+}
+
 /// [focus], but only while its host is really a [HostRef]. A plain null
 /// check on the non-nullable `PetFocus.host` is folded away by the AOT
 /// compiler (sound null safety forgets that a broken invariant can put a
@@ -767,44 +786,58 @@ PetFocus? usablePetFocus(PetFocus? focus) {
 /// host `eventId`s), falling back to [pendingInteractionsProvider] when only it
 /// is populated (e.g. unit/golden tests).
 final petPendingProvider = Provider<List<PetPending>>((ref) {
-  final host = ref.watch(activeHostProvider);
+  final dynamic hostAny = ref.watch(activeHostProvider);
+  final HostRef host = _hostRefOrNull(hostAny) ?? HostRef.local;
   final hostPending = ref.watch(petHostPendingProvider);
   final pending = ref.watch(pendingInteractionsProvider);
-  final focus = usablePetFocus(ref.watch(petFocusProvider));
-  final own = focus?.waitingKey;
+  final dynamic focusAny = ref.watch(petFocusProvider);
+  final bool focusIsPetFocus = focusAny is PetFocus;
+  final HostRef? focusHost = focusIsPetFocus ? _hostRefOrNull(focusAny.host) : null;
+  final String? focusSession = focusIsPetFocus ? _stringOrNull(focusAny.sessionId) : null;
+  final String? own = focusIsPetFocus ? _stringOrNull(focusAny.waitingKey) : null;
+  final bool focusQuestion = focusIsPetFocus && _boolOrNull(focusAny.waitingQuestion) == true;
+  final bool focusApprovable = focusIsPetFocus && _boolOrNull(focusAny.waitingApprovable) == true;
+  final bool usable = focusIsPetFocus && focusHost != null && focusSession != null && own != null;
   final out = <PetPending>[];
   final covered = <(HostRef, String)>{};
-  if (focus != null && own != null) {
+  if (usable) {
+    final HostRef onHost = focusHost;
+    final String onSession = focusSession;
+    final String onKey = own;
     final matched = hostPending
-        .where((p) => p.host == focus.host && p.sessionId == focus.sessionId && p.key == own)
+        .where((p) => p.host == onHost && p.sessionId == onSession && p.key == onKey)
         .firstOrNull;
     out.add(
       PetPending(
-        host: focus.host,
-        sessionId: focus.sessionId,
-        key: own,
-        question: focus.waitingQuestion,
-        approvable: focus.waitingApprovable,
+        host: onHost,
+        sessionId: onSession,
+        key: onKey,
+        question: focusQuestion,
+        approvable: focusApprovable,
         detail: matched?.detail,
       ),
     );
-    covered.add((focus.host, focus.sessionId));
+    covered.add((onHost, onSession));
   }
   for (final item in hostPending) {
-    if (focus != null && own != null && item.host == focus.host && item.sessionId == focus.sessionId && item.key == own) {
+    if (_hostRefOrNull(item.host) == null) continue;
+    if (_stringOrNull(item.sessionId) == null) continue;
+    if (usable && item.host == focusHost && item.sessionId == focusSession && item.key == own) {
       continue;
     }
     out.add(item);
     covered.add((item.host, item.sessionId));
   }
   for (final MapEntry(:key, :value) in pending.entries) {
+    final dynamic valueAny = value;
+    if (valueAny is! PendingKind) continue;
     if (covered.contains((host, key))) continue;
     out.add(
       PetPending(
         host: host,
         sessionId: key,
-        key: value.name,
-        question: value == PendingKind.question,
+        key: valueAny.name as String,
+        question: valueAny == PendingKind.question,
         approvable: false,
         syntheticKey: true,
       ),
@@ -819,9 +852,13 @@ final petCarryingProvider = NotifierProvider<FlagController, bool>(() => FlagCon
 /// All level signals, excluding DS Bot's private sessions (DS Bot owns its own
 /// inbox and notifications).
 final petSignalsProvider = Provider<PetSignals>((ref) {
-  final rawFocus = usablePetFocus(ref.watch(petFocusProvider));
+  final dynamic focusValue = ref.watch(petFocusProvider);
+  final PetFocus? rawFocus = usablePetFocus(focusValue is PetFocus ? focusValue : null);
+  final String? rawSession = rawFocus == null ? null : _stringOrNull(rawFocus.sessionId);
+  final HostRef? rawHost = rawFocus == null ? null : _hostRefOrNull(rawFocus.host);
   final skipDsBot = ref.watch(dsBotSessionFilterProvider);
-  final focus = rawFocus != null && skipDsBot(rawFocus.host, rawFocus.sessionId) ? null : rawFocus;
+  final focus =
+      rawFocus != null && rawHost != null && rawSession != null && skipDsBot(rawHost, rawSession) ? null : rawFocus;
   final runs = [
     for (final r in ref.watch(petRunsProvider))
       if (!skipDsBot(r.host, r.sessionId) && !skipDsBot(r.host, r.root)) r,
