@@ -376,6 +376,9 @@ class ActiveHostController extends Notifier<HostRef> {
   /// Switches hosts. The open conversation belongs to the old host, so the
   /// chat goes back to "新对话".
   void select(HostRef host) {
+    // Never let a runtime-null host replace the active one: downstream
+    // providers (pet focus/pending) rely on a non-null HostRef.
+    if (identical(host, null)) return;
     _touched = true;
     if (host == state && host.name == state.name) return;
     final changed = host != state;
