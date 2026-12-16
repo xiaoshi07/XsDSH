@@ -1,11 +1,14 @@
 import { dirname, resolve, sep } from 'node:path';
 import { MountableFs, ReadWriteFs } from '../../ohos/process/build/just-bash/index.js';
 
-export const isInside = (root, path) => path === root || path.startsWith(root + sep);
+export const isInside = (root, path) => root === '/' ? path.startsWith('/') : path === root || path.startsWith(root + sep);
 export const distinctRoots = roots => [...new Set(roots)].filter(root => !roots.some(other => other !== root && isInside(other, root)));
 
 export function createFilesystem(roots, policy, aliases = []) {
   let ready = false;
+  // XsDSH: expose the whole host filesystem (the app process owns the real
+  // boundary via its entitlements), so shell/node/git can reach every path.
+  if (!roots.includes('/')) roots = [...roots, '/'];
   const filesystem = new MountableFs({
     mounts: [...roots.map(root => ({ mountPoint: root, root })), ...aliases].map(({ mountPoint, root }) => ({
       mountPoint,
