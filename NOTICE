@@ -1,0 +1,18 @@
+XsDSH
+=====
+
+XsDSH is a modified build of the open-source project dsh-Go:
+  https://github.com/ccch1mneyyy/dsh-Go
+licensed under the GNU Affero General Public License v3.0 (see LICENSE).
+
+Modifications for XsDSH:
+  - Rebranded app display name, icons, bundle identifiers and App Group identifiers.
+  - Minimum iOS deployment target raised to 16.0.
+  - Removed non-iOS platform sources (Android, HarmonyOS), documentation site,
+    marketplace, services and test fixtures not required to build the iOS app.
+  - Added a focused GitHub Actions workflow (.github/workflows/ios-ipa.yml) that
+    builds an unsigned IPA for TrollStore / self-signing.
+
+Design reference:
+  https://github.com/imsai-sh/fish-pocket
+  (used as a reference for embedding the DSH engine on iOS; no source code copied)
