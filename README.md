@@ -81,3 +81,5 @@ LICENSE                   AGPL-3.0（继承自上游 dsh-Go）
 ## 更新说明（2026-12-17）
 
 - v1.0.14：新增 `com.apple.private.security.container-required = false`，与既有 `no-sandbox` 等 entitlements 一起签名；配合 v1.0.13 的 `sudo-setup` 一键 root，适用于 RootHide + TrollStore 设备。
+
+<!-- iOS CI build retry 2026-12-17 21:30 -->
