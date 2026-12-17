@@ -1449,6 +1449,8 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       - `mcp__system__*` 能读写提醒事项和联系人、让用户选图片、读一次位置、识别图片里的文字。每次都要用户同意，不要绕过。
       - App 切到后台后，iOS 26 以上系统通常会让正在进行的这一轮继续跑一段时间，更早的系统或时间用完后，引擎会很快暂停，要等用户回到 App 才继续。
       - App 使用 Flutter 原生界面；不要把修改 Harness 网页当作修改 App 界面。
+      - 本机是 RootHide 越狱设备：bash 工具内置 `sudo` 命令（经原生桥以 root 运行真实命令，例如 `sudo id`、`sudo ls /var/root`、`sudo sh -c '...'`）。访问真实设备路径（/var、/private/var、/etc、/var/root、/Applications 等）或执行系统命令时，优先使用 `sudo <命令>`；普通命令在 iOS 沙箱下可能被拒绝。全新设备首次使用需在对话里运行一次 `sudo-setup <该设备的mobile密码>`（写入 NOPASSWD sudoers，永久有效、所有对话通用）；若 sudo 报 password is required，提示用户先运行一次 sudo-setup。
+      - 无论使用什么模型、模式或语言提问，你的思考过程（reasoning / thinking）必须全程使用简体中文。
 
       """
     if visualReplies {
