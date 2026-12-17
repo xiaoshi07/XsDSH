@@ -26,7 +26,9 @@ class LocalPluginArchive {
   final String version;
 
   // Android direct launch sees the physical rootfs, unlike PRoot/tawcroot.
-  String specFor({required bool direct}) => direct ? '${_dir.path}/package.tgz' : spec;
+  // iOS always runs the engine directly on the host filesystem (DSH_HOME is a
+  // host path), so the staged archive is given as its host path there too.
+  String specFor({required bool direct}) => (direct || Platform.isIOS) ? '${_dir.path}/package.tgz' : spec;
 
   static Future<LocalPluginArchive> stage(File source, GuestFs guest) async {
     final length = await source.length();
@@ -133,3 +135,4 @@ class LocalPluginArchive {
     }
   }
 }
+
