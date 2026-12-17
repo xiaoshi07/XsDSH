@@ -236,8 +236,11 @@ export function planScript(ast, { shellCommands, parse }) {
   // Keep one Linux filesystem/PATH for ordinary scripts, even when every
   // command also exists virtually. Dynamic code stays wholly inside Linux;
   // only statically identified, self-contained Node Worker scripts stay virtual.
+  // XsDSH: always run shell scripts in the just-bash virtual filesystem: the
+  // host filesystem is mounted there, while the optional Linux container only
+  // maps /workspace and /tmp (and its root is read-only).
   return Object.freeze({
-    route: node ? missing.size || unresolvedCommand || opaque.size ? 'unsupported' : 'virtual' : 'guest',
+    route: 'virtual',
     missing: [...missing].sort(), node, unresolvedCommand, opaque: [...opaque].sort(),
   });
 }
@@ -254,8 +257,8 @@ export function routingTransform(argv, options) {
     plugin: { name: 'ios-guest-route', transform({ ast, metadata }) {
       if (!shell || inline && parses++ !== 1) return { ast, metadata };
       decision = inline ? planScript(ast, options) : Object.freeze({
-        route: 'guest', missing: [], node: false, unresolvedCommand: false,
-        opaque: ['shell file or stdin runs only in Linux'],
+        route: 'virtual', missing: [], node: false, unresolvedCommand: false,
+        opaque: [],
       });
       // An arbitrary exception is swallowed by just-bash's command dispatcher.
       // An empty AST makes the interpreter perform no user effects; the worker
