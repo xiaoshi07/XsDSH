@@ -77,3 +77,7 @@ LICENSE                   AGPL-3.0（继承自上游 dsh-Go）
 ## 许可
 
 本项目遵循 **AGPL-3.0**（见 [LICENSE](LICENSE)），继承自上游 `ccch1mneyyy/dsh-Go`。再分发或修改后公开提供服务时，请遵守 AGPL-3.0 的源码开放要求，并保留上游版权与许可声明。
+
+## 更新说明（2026-12-17）
+
+- v1.0.14：新增 `com.apple.private.security.container-required = false`，与既有 `no-sandbox` 等 entitlements 一起签名；配合 v1.0.13 的 `sudo-setup` 一键 root，适用于 RootHide + TrollStore 设备。
