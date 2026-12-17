@@ -37,9 +37,40 @@ function sudoCommand() {
     const command = args.map(quote).join(' ');
     try {
       const result = binding.run(command);
-      return { stdout: result?.stdout ?? '', stderr: result?.stderr ?? '', exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : 1 };
+      let stderr = result?.stderr ?? '';
+      if (/password is required|no password was provided/i.test(stderr)) stderr += '\n提示：先一次性运行 sudo-setup <mobile密码> 配置免密 sudo\n';
+      return { stdout: result?.stdout ?? '', stderr, exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : 1 };
     } catch (error) {
       return { stdout: '', stderr: `sudo: ${error?.message ?? error}\n`, exitCode: 1 };
+    }
+  };
+}
+
+function sudoSetupCommand() {
+  return async (args) => {
+    const password = Array.isArray(args) && args.length > 0 ? String(args[0]) : '';
+    if (!password) return { stdout: '', stderr: 'usage: sudo-setup <mobile密码>\n', exitCode: 2 };
+    let binding;
+    try {
+      binding = process._linkedBinding('dsh_ios_exec');
+    } catch (error) {
+      return { stdout: '', stderr: `sudo-setup: native exec bridge unavailable (${error?.message ?? error})\n`, exitCode: 127 };
+    }
+    if (typeof binding.runWithPassword !== 'function' || typeof binding.jbroot !== 'function') {
+      return { stdout: '', stderr: 'sudo-setup: native bridge is too old (need runWithPassword/jbroot)\n', exitCode: 127 };
+    }
+    let jbroot = '';
+    try { jbroot = String(binding.jbroot() || ''); } catch {}
+    if (!jbroot) return { stdout: '', stderr: 'sudo-setup: jbroot not found\n', exitCode: 1 };
+    const shquote = value => "'" + String(value).split("'").join("'\\''") + "'";
+    const dir = shquote(jbroot + '/etc/sudoers.d');
+    const target = shquote(jbroot + '/etc/sudoers.d/xsdsh');
+    const command = `mkdir -p ${dir} && printf 'mobile ALL=(ALL) NOPASSWD: ALL\\n' > ${target} && chmod 440 ${target} && echo sudoers-ready`;
+    try {
+      const result = binding.runWithPassword(password, command);
+      return { stdout: result?.stdout ?? '', stderr: result?.stderr ?? '', exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : 1 };
+    } catch (error) {
+      return { stdout: '', stderr: `sudo-setup: ${error?.message ?? error}\n`, exitCode: 1 };
     }
   };
 }
@@ -54,6 +85,7 @@ const bash = new Bash({
   defenseInDepth: false,
   customCommands: [
     defineCommand('sudo', sudoCommand()),
+    defineCommand('sudo-setup', sudoSetupCommand()),
     defineCommand('rg', executeRg),
     defineCommand('git', async (args, context) => {
       if (workspaceGrant) return unsupportedGrantCommand();
