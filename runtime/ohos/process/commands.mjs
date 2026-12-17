@@ -8,7 +8,7 @@ export const shellCommands = Object.freeze([
   'printenv', 'alias', 'unalias', 'history', 'xargs', 'true', 'false', 'yes',
   'clear', 'bash', 'sh', 'jq', 'base64', 'diff', 'date', 'sleep', 'timeout',
   'seq', 'expr', 'md5sum', 'sha1sum', 'sha256sum', 'file', 'help', 'which',
-  'tac', 'hostname', 'od', 'gzip', 'gunzip', 'zcat', 'time', 'whoami', 'node',
+  'tac', 'hostname', 'od', 'gzip', 'gunzip', 'zcat', 'time', 'whoami', 'node', 'sudo',
 ]);
 
 export const subprocessCommands = Object.freeze(['bash', 'sh', 'rg', 'git', 'node']);
