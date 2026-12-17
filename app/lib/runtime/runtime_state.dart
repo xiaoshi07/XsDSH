@@ -5,12 +5,40 @@ import 'package:flutter/services.dart' show MissingPluginException, PlatformExce
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../share_code/guest_fs.dart';
 import '../state/settings_state.dart';
 import '../state/read_list_epoch.dart';
 import 'background_protection.dart';
 import 'runtime_bridge.dart';
 
 final runtimeBridgeProvider = Provider<RuntimeBridge>((ref) => RuntimeBridge());
+
+const _deviceInstructionsMarker = '<!-- xsdsh:device-rules -->';
+const _deviceInstructions = '''
+$_deviceInstructionsMarker
+# 设备规则（XsDSH 自动写入，删除本文件可停用）
+
+- 本机是 RootHide 越狱设备：bash 工具内置 `sudo` 命令（经原生桥以 root 运行真实命令，例如 `sudo id`、`sudo ls /var/root`、`sudo sh -c '...'`）。访问真实设备路径（/var、/private/var、/etc、/var/root、/Applications 等）或执行系统命令时，优先使用 `sudo <命令>`；普通命令在 iOS 沙箱下可能被拒绝。全新设备首次使用需在对话里运行一次 `sudo-setup <该设备的mobile密码>`（写入 NOPASSWD sudoers，永久有效、所有对话通用）；若 sudo 报 password is required，提示用户先运行一次 sudo-setup。
+- 无论使用什么模型、模式或语言提问，你的思考过程（reasoning / thinking）必须全程使用简体中文。
+''';
+
+/// Writes the shared agents AGENTS.md (loaded after DSH home's) so every new
+/// conversation knows about the device's root bridge and the Chinese-thinking
+/// rule, whatever preset or plugin is active.
+Future<void> ensureDeviceInstructions() async {
+  try {
+    final guest = await GuestFs.local();
+    if (guest == null) return;
+    final file = guest.file(GuestFs.importedAgentsMd);
+    if (file.existsSync()) {
+      try {
+        if (file.readAsStringSync() == _deviceInstructions) return;
+      } catch (_) {}
+    }
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(_deviceInstructions);
+  } catch (_) {}
+}
 
 /// [RuntimeBridge.batteryExempt]; invalidate to read it again.
 final batteryExemptProvider = FutureProvider<bool?>((ref) => ref.watch(runtimeBridgeProvider).batteryExempt());
@@ -189,7 +217,8 @@ class LocalRuntimeController extends Notifier<LocalRuntimeState> {
   /// The API key is not passed here: it is written to DSH's own credential store
   /// after connecting (see connection_state.dart), so it can change without a restart.
   /// Keeps the current mode: in safe mode this starts safe mode again.
-  Future<void> start() {
+  Future<void> start() async {
+    await ensureDeviceInstructions();
     final settings = ref.read(settingsProvider);
     return _startOrReopen(
       () => _bridge.start(phoneStorage: settings.phoneStorage, visualReplies: settings.visualReplies),
@@ -197,7 +226,8 @@ class LocalRuntimeController extends Notifier<LocalRuntimeState> {
   }
 
   /// Starts in [mode]; [EngineMode.normal] from safe mode begins the two-minute trial.
-  Future<void> startIn(EngineMode mode) {
+  Future<void> startIn(EngineMode mode) async {
+    await ensureDeviceInstructions();
     final settings = ref.read(settingsProvider);
     return _startOrReopen(
       () => _bridge.start(phoneStorage: settings.phoneStorage, visualReplies: settings.visualReplies, mode: mode),
@@ -333,3 +363,4 @@ class LocalRuntimeLogsController extends Notifier<List<String>> {
 final localRuntimeLogsProvider = NotifierProvider<LocalRuntimeLogsController, List<String>>(
   LocalRuntimeLogsController.new,
 );
+
