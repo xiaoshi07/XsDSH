@@ -22,6 +22,28 @@ const unsupportedGrantCommand = async () => ({ stdout: '', stderr:
   'ERR_WORKSPACE_SCOPE_UNSUPPORTED: Node 脚本与 owned-git 尚未接入目录租约\n', exitCode: 126 });
 const unsupportedGrantLinux = async () => ({ stdout: '', stderr:
   'ERR_WORKSPACE_SCOPE_UNSUPPORTED: Linux 命令尚未接入用户授权的目录\n', exitCode: 126 });
+function sudoCommand() {
+  return async (args) => {
+    if (!Array.isArray(args) || args.length === 0) {
+      return { stdout: '', stderr: 'usage: sudo <command> [args...]\n', exitCode: 2 };
+    }
+    let binding;
+    try {
+      binding = process._linkedBinding('dsh_ios_exec');
+    } catch (error) {
+      return { stdout: '', stderr: `sudo: native exec bridge unavailable (${error?.message ?? error})\n`, exitCode: 127 };
+    }
+    const quote = value => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : "'" + String(value).split("'").join("'\\''") + "'";
+    const command = args.map(quote).join(' ');
+    try {
+      const result = binding.run(command);
+      return { stdout: result?.stdout ?? '', stderr: result?.stderr ?? '', exitCode: Number.isInteger(result?.exitCode) ? result.exitCode : 1 };
+    } catch (error) {
+      return { stdout: '', stderr: `sudo: ${error?.message ?? error}\n`, exitCode: 1 };
+    }
+  };
+}
+
 const bash = new Bash({
   fs: filesystem.fs,
   cwd,
@@ -31,6 +53,7 @@ const bash = new Bash({
   javascript: false,
   defenseInDepth: false,
   customCommands: [
+    defineCommand('sudo', sudoCommand()),
     defineCommand('rg', executeRg),
     defineCommand('git', async (args, context) => {
       if (workspaceGrant) return unsupportedGrantCommand();
