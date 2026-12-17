@@ -216,7 +216,7 @@ class _PluginsScreenState extends ConsumerState<PluginsScreen> {
   Widget _page(BuildContext context, L10n l10n, PluginHost? host) {
     final importHost =
         _tab == PluginsTab.installed &&
-            ref.watch(operatingSystemProvider) == 'android' &&
+            const {'android', 'ios'}.contains(ref.watch(operatingSystemProvider)) &&
             (host?.isLocal ?? false) &&
             (host?.canInstall ?? false)
         ? host
@@ -325,3 +325,4 @@ class PluginsLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => QuietSpinner(label: text);
 }
+
