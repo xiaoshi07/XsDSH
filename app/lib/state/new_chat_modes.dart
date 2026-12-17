@@ -63,21 +63,62 @@ class NewChatModes {
 }
 
 class PendingNewChatModes extends Notifier<NewChatModes> {
+  static const _prefsKey = 'new_chat_modes_last_v1';
+  NewChatModes? _remembered;
+
   @override
   NewChatModes build() {
-    // A choice made for one host must not reach a host selected later, nor a
-    // new connection generation of the same host.
+    // A change of host or connection generation re-reads the remembered pick;
+    // the last preset and permission the person chose stay for new chats.
     ref.watch(modelSelectionScopeProvider);
+    _remembered = null;
+    unawaited(_restore());
     return const NewChatModes();
   }
 
+  Future<void> _restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final preset = decoded['preset'];
+      final permission = decoded['permission'];
+      final restored = NewChatModes(
+        preset: preset is String ? preset : null,
+        permission: permission is String ? permission : null,
+      );
+      _remembered = restored;
+      if (state.isEmpty) state = restored;
+    } catch (_) {}
+  }
+
+  Future<void> _remember() async {
+    _remembered = state;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefsKey,
+        jsonEncode({'preset': state.preset, 'permission': state.permission}),
+      );
+    } catch (_) {}
+  }
+
   /// Picks [preset]; null (or the Host default) keeps the default.
-  void selectPreset(String? preset) => state = state.withPreset(preset);
+  void selectPreset(String? preset) {
+    state = state.withPreset(preset);
+    unawaited(_remember());
+  }
 
   /// Picks [permission]; null (or the effective default) keeps the default.
-  void selectPermission(String? permission) => state = state.withPermission(permission);
+  void selectPermission(String? permission) {
+    state = state.withPermission(permission);
+    unawaited(_remember());
+  }
 
-  void clear() => state = const NewChatModes();
+  /// A session took the picks; the next new chat starts from the same ones.
+  void clear() => state = _remembered ?? const NewChatModes();
 }
 
 final pendingNewChatModesProvider = NotifierProvider<PendingNewChatModes, NewChatModes>(PendingNewChatModes.new);
