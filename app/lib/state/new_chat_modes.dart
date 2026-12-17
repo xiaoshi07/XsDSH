@@ -247,3 +247,4 @@ class OwedSetups extends Notifier<Map<String, OwedSetup>> {
 }
 
 final owedSetupsProvider = NotifierProvider<OwedSetups, Map<String, OwedSetup>>(OwedSetups.new);
+
