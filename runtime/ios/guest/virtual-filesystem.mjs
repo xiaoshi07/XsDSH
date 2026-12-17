@@ -7,7 +7,9 @@ export const distinctRoots = roots => [...new Set(roots)].filter(root => !roots.
 
 // MountableFs refuses a mount at '/', so the host filesystem is exposed one
 // top-level directory at a time at its own path (same spelling as the host).
-const hostDirectories = ['/var', '/private', '/etc', '/Applications', '/Library', '/System', '/usr', '/bin', '/sbin', '/Developer', '/cores', '/Users'];
+// '/bin' and '/usr' are owned by just-bash (virtual command stubs live there), so
+// they must not be shadowed by host mounts.
+const hostDirectories = ['/var', '/private', '/etc', '/Applications', '/Library', '/System', '/sbin', '/Developer', '/cores', '/Users'];
 
 function hostFilesystemAliases(aliases) {
   const mounted = new Set(aliases.map((row) => row.mountPoint));
