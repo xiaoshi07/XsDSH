@@ -24,9 +24,15 @@ function hostFilesystemAliases(aliases) {
 export function createFilesystem(roots, policy, aliases = []) {
   let ready = false;
   // XsDSH: expose the host filesystem so shell/node/git can reach every path.
-  // The app process owns the real boundary through its entitlements.
+  // The app process owns the real boundary through its entitlements. A host
+  // directory mount would contain the existing workspace/temp roots, and
+  // MountableFs rejects overlapping mounts, so those roots are absorbed into
+  // their enclosing host directory mount instead of being mounted again.
   roots = roots.filter((root) => root !== '/');
-  aliases = [...aliases, ...hostFilesystemAliases(aliases)];
+  const hostAliases = hostFilesystemAliases(aliases);
+  const absorbed = (root) => hostAliases.some((row) => isInside(row.mountPoint, root));
+  roots = roots.filter((root) => !absorbed(root));
+  aliases = [...aliases, ...hostAliases];
   const filesystem = new MountableFs({
     mounts: [...roots.map(root => ({ mountPoint: root, root })), ...aliases].map(({ mountPoint, root }) => ({
       mountPoint,
