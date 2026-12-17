@@ -1,14 +1,32 @@
+import { existsSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { MountableFs, ReadWriteFs } from '../../ohos/process/build/just-bash/index.js';
 
 export const isInside = (root, path) => root === '/' ? path.startsWith('/') : path === root || path.startsWith(root + sep);
 export const distinctRoots = roots => [...new Set(roots)].filter(root => !roots.some(other => other !== root && isInside(other, root)));
 
+// MountableFs refuses a mount at '/', so the host filesystem is exposed one
+// top-level directory at a time at its own path (same spelling as the host).
+const hostDirectories = ['/var', '/private', '/etc', '/Applications', '/Library', '/System', '/usr', '/bin', '/sbin', '/Developer', '/cores', '/Users'];
+
+function hostFilesystemAliases(aliases) {
+  const mounted = new Set(aliases.map((row) => row.mountPoint));
+  const out = [];
+  for (const mountPoint of hostDirectories) {
+    if (mounted.has(mountPoint)) continue;
+    try {
+      if (existsSync(mountPoint)) out.push({ mountPoint, root: mountPoint });
+    } catch {}
+  }
+  return out;
+}
+
 export function createFilesystem(roots, policy, aliases = []) {
   let ready = false;
-  // XsDSH: expose the whole host filesystem (the app process owns the real
-  // boundary via its entitlements), so shell/node/git can reach every path.
-  if (!roots.includes('/')) roots = [...roots, '/'];
+  // XsDSH: expose the host filesystem so shell/node/git can reach every path.
+  // The app process owns the real boundary through its entitlements.
+  roots = roots.filter((root) => root !== '/');
+  aliases = [...aliases, ...hostFilesystemAliases(aliases)];
   const filesystem = new MountableFs({
     mounts: [...roots.map(root => ({ mountPoint: root, root })), ...aliases].map(({ mountPoint, root }) => ({
       mountPoint,
