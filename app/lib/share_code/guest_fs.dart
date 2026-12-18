@@ -7,6 +7,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -283,8 +284,214 @@ class GuestFs {
     tmp.writeAsStringSync(text, flush: true);
     tmp.renameSync(f.path);
   }
+
+  static final _pluginName = RegExp(r'^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$');
+
+  /// The DSH web profile (`/root/.dsh/profiles/web`).
+  Directory get webProfile => dir('$dshHome/profiles/web');
+
+  /// Installs one npm-packed plugin .tgz into the profile: unpacks its
+  /// `package/` tree under `profiles/web/node_modules/<name>`, records the
+  /// dependency and adds the bundle to `dsh.profile.bundles`.
+  ///
+  /// The iOS engine refuses local archive installation (its plugin manager is
+  /// compiled for the openharmony platform), so the App writes the profile
+  /// itself. Returns the installed name/version, or null when the archive is
+  /// not a DSH bundle.
+  Future<({String name, String version})?> installPluginArchive(File archive) async {
+    if (!archive.existsSync()) return null;
+    final profile = webProfile;
+    profile.createSync(recursive: true);
+    final tmp = Directory('${profile.path}/.xsdsh-install-tmp');
+    if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    tmp.createSync(recursive: true);
+    final staging = Directory('${tmp.path}/package');
+    staging.createSync(recursive: true);
+    final tarFile = File('${tmp.path}/archive.tar');
+    try {
+      final gz = InputFileStream(archive.path);
+      final out = OutputFileStream(tarFile.path);
+      try {
+        if (!const GZipDecoder().decodeStream(gz, out, verify: true, maxOutputSize: 128 * 1024 * 1024)) {
+          throw const FormatException('invalid gzip archive');
+        }
+      } finally {
+        out.closeSync();
+        gz.closeSync();
+      }
+      final input = InputFileStream(tarFile.path);
+      try {
+        TarDecoder().decodeStream(
+          input,
+          verify: true,
+          keepEntries: false,
+          callback: (entry) {
+            final parts = entry.name.split('/');
+            if (parts.isEmpty || parts.first != 'package') return;
+            if (parts.where((part) => part.isNotEmpty).any((part) => part == '.' || part == '..') ||
+                entry.name.contains(r'\') ||
+                entry.isSymbolicLink) {
+              throw const FormatException('unsafe archive entry');
+            }
+            final rel = parts.where((part) => part.isNotEmpty).skip(1).join('/');
+            if (rel.isEmpty) return;
+            if (entry.name.endsWith('/')) {
+              Directory('${staging.path}/$rel').createSync(recursive: true);
+              return;
+            }
+            final target = File('${staging.path}/$rel');
+            target.parent.createSync(recursive: true);
+            target.writeAsBytesSync(entry.content as List<int>);
+          },
+        );
+      } finally {
+        input.closeSync();
+      }
+      final manifestFile = File('${staging.path}/package.json');
+      if (!manifestFile.existsSync()) throw const FormatException('missing package.json');
+      final manifest = jsonDecode(manifestFile.readAsStringSync());
+      if (manifest is! Map<String, dynamic>) throw const FormatException('invalid package.json');
+      final name = manifest['name'];
+      final version = manifest['version'];
+      final dsh = manifest['dsh'];
+      if (name is! String ||
+          version is! String ||
+          name.length > 214 ||
+          !_pluginName.hasMatch(name) ||
+          name.contains('..') ||
+          dsh is! Map ||
+          dsh['bundle'] is! Map) {
+        throw const FormatException('not a DSH bundle package');
+      }
+      final modules = Directory('${profile.path}/node_modules');
+      modules.createSync(recursive: true);
+      final dest = Directory('${modules.path}/$name');
+      if (dest.existsSync()) dest.deleteSync(recursive: true);
+      dest.parent.createSync(recursive: true);
+      staging.renameSync(dest.path);
+      _attachWebProfileBundle(profile, name, version);
+      return (name: name, version: version);
+    } finally {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    }
+  }
+
+  /// Installs the plugin archives shipped in the app bundle
+  /// (`Runner.app/dsh-runtime/plugins/*.tgz`) into the web profile. An archive
+  /// already installed at the same byte size is only re-attached to the
+  /// profile manifest (in case the profile was reset).
+  Future<void> ensureBundledPlugins() async {
+    if (!Platform.isIOS) return;
+    final dir = Directory('${File(Platform.resolvedExecutable).parent.path}/dsh-runtime/plugins');
+    if (!dir.existsSync()) return;
+    final profile = webProfile;
+    final stampsFile = File('${profile.path}/.xsdsh-bundled-plugins.json');
+    Map<String, dynamic> stamps = <String, dynamic>{};
+    if (stampsFile.existsSync()) {
+      try {
+        final value = jsonDecode(stampsFile.readAsStringSync());
+        if (value is Map<String, dynamic>) stamps = value;
+      } catch (_) {}
+    }
+    var dirty = false;
+    for (final entity in dir.listSync()) {
+      if (entity is! File || !entity.path.toLowerCase().endsWith('.tgz')) continue;
+      final key = entity.uri.pathSegments.isEmpty ? entity.path : entity.uri.pathSegments.last;
+      final size = entity.lengthSync();
+      final previous = stamps[key];
+      if (previous is Map && previous['size'] == size && previous['name'] is String && previous['version'] is String) {
+        final name = previous['name'] as String;
+        final version = previous['version'] as String;
+        final installed = File('${profile.path}/node_modules/$name/package.json');
+        if (installed.existsSync()) {
+          try {
+            _attachWebProfileBundle(profile, name, version);
+            continue;
+          } catch (_) {}
+        }
+      }
+      try {
+        final done = await installPluginArchive(entity);
+        if (done != null) {
+          stamps[key] = <String, dynamic>{'name': done.name, 'version': done.version, 'size': size};
+          dirty = true;
+        }
+      } catch (_) {}
+    }
+    if (dirty) {
+      try {
+        profile.createSync(recursive: true);
+        stampsFile.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(stamps));
+      } catch (_) {}
+    }
+  }
+
+  /// Records [name]@[version] in `profiles/web/package.json` and enables the
+  /// bundle. Creates the web profile manifest with the engine's own shipped
+  /// template when the profile does not exist yet.
+  void _attachWebProfileBundle(Directory profile, String name, String version) {
+    final manifestFile = File('${profile.path}/package.json');
+    Map<String, dynamic> manifest;
+    final existed = manifestFile.existsSync();
+    if (existed) {
+      final decoded = jsonDecode(manifestFile.readAsStringSync());
+      if (decoded is! Map<String, dynamic>) throw const FormatException('invalid profile manifest');
+      manifest = decoded;
+    } else {
+      manifest = <String, dynamic>{
+        'name': 'dsh-profile-${profile.uri.pathSegments.where((segment) => segment.isNotEmpty).last}',
+        'private': true,
+        'dependencies': <String, dynamic>{},
+        'dsh': <String, dynamic>{
+          'profile': <String, dynamic>{
+            'bundles': <dynamic>['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
+          },
+        },
+      };
+      final patch = File('${profile.path}/cordis.patch.yml');
+      if (!patch.existsSync()) {
+        patch.writeAsStringSync('# Your patch layer for this dsh profile, applied after every bundle layer://n'
+            '# a top-level YAML array of loader patch entries (id-targeted config\n'
+            '# overrides, disables, and insert lists; `!!js` expressions allowed).\n'
+            '[]\n');
+      }
+      final workspace = File('${profile.path}/pnpm-workspace.yaml');
+      if (!workspace.existsSync()) {
+        workspace.writeAsStringSync('packages://n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n');
+      }
+    }
+    final rawDependencies = manifest['dependencies'];
+    final dependencies = rawDependencies is Map
+        ? Map<String, dynamic>.from(rawDependencies)
+        : <String, dynamic>{};
+    final rawDsh = manifest['dsh'];
+    final dsh = rawDsh is Map ? Map<String, dynamic>.from(rawDsh) : <String, dynamic>{};
+    final rawProfile = dsh['profile'];
+    final profileSection = rawProfile is Map ? Map<String, dynamic>.from(rawProfile) : <String, dynamic>{};
+    final rawBundles = profileSection['bundles'];
+    final bundles = rawBundles is List
+        ? List<dynamic>.from(rawBundles)
+        : <dynamic>['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'];
+    var changed = !existed;
+    if (dependencies[name] != version) {
+      dependencies[name] = version;
+      changed = true;
+    }
+    if (!bundles.contains(name)) {
+      bundles.add(name);
+      changed = true;
+    }
+    if (!changed) return;
+    profileSection['bundles'] = bundles;
+    dsh['profile'] = profileSection;
+    manifest['dependencies'] = dependencies;
+    manifest['dsh'] = dsh;
+    manifestFile.parent.createSync(recursive: true);
+    manifestFile.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(manifest)}\n');
+  }
 }
 
 /// The on-device rootfs (null before the runtime is installed). Tests
 /// override it with a temp directory.
 final guestFsProvider = FutureProvider<GuestFs?>((ref) => GuestFs.local());
+
