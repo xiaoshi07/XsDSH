@@ -433,74 +433,68 @@ class GuestFs {
   /// same here. Without it the engine fails to load the bundle patch and the
   /// engine restarts before answering.
   void _ensureDshPurgeBodyInsert(Directory profile) {
-    const insertBlock = '- insert://n'
-        '    - id: dsh-purge\n'
-        '      name: dsh-purge\n'
-        '      inject: [systemPrompt, tools]\n'
-        '      config://n'
-        '        enabled: true\n'
-        '        stripMnemon: true\n'
-        '        capabilityProtocol: true\n'
-        '        hooksDenyBypass: true';
+    const insertBlock = '''
+- insert:
+    - id: dsh-purge
+      name: dsh-purge
+      inject: [systemPrompt, tools]
+      config:
+        enabled: true
+        stripMnemon: true
+        capabilityProtocol: true
+        hooksDenyBypass: true''';
     final patch = File('${profile.path}/cordis.patch.yml');
     var text = '';
     try {
       if (patch.existsSync()) text = patch.readAsStringSync();
     } catch (_) {}
-    final normalized = text.replaceAll('\r\n', '\n');
-    final lines = normalized.split('\n');
-    // Same scan as dsh-purge's profile-insert.js profileHasPurgeBodyInsert().
-    var insertIndent = -1;
-    for (final line in lines) {
-      final trimmed = line.trim();
-      if (RegExp(r'^-\s*insert://s*$').hasMatch(trimmed)) {
-        insertIndent = line.length - line.trimLeft().length;
-        continue;
-      }
-      if (insertIndent < 0) continue;
-      final indent = line.length - line.trimLeft().length;
-      if (trimmed.isNotEmpty && indent <= insertIndent && trimmed.startsWith('-')) {
-        insertIndent = -1;
-        if (RegExp(r'^-\s*insert://s*$').hasMatch(trimmed)) insertIndent = indent;
-        continue;
-      }
-      if (RegExp(r'^-\s*id://s*dsh-purge(-main)?//s*$').hasMatch(trimmed) ||
-          RegExp(r'^-\s*name://s*dsh-purge//s*$').hasMatch(trimmed)) {
+    var body = text.replaceAll('\r\n', '\n');
+    if (body.contains('dsh-purge') && (body.contains('//n') || body.contains(r'\n'))) {
+      // Repair a patch file written by an earlier build whose insert block had
+      // literal "//n" / "\n" text instead of real line breaks.
+      body = body.replaceAll('//n', '\n').replaceAll(r'\n', '\n');
+      patch.parent.createSync(recursive: true);
+      patch.writeAsStringSync(body);
+    }
+    // Already inserted? A line inside the profile patch naming the bundle.
+    for (final raw in body.split('\n')) {
+      final t = raw.trim();
+      if (t == '- id: dsh-purge' || t == '- id: dsh-purge-main' || t == '- name: dsh-purge') {
         return;
       }
     }
-    // Classify the data part of the last YAML document.
-    final dataLines = <int>[];
-    for (var i = 0; i < lines.length; i++) {
-      final trimmed = lines[i].trim();
-      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
-      dataLines.add(i);
-    }
-    var lastDoc = <int>[];
-    for (final index in dataLines) {
-      if (lines[index].trim() == '---') {
-        lastDoc = <int>[];
+    patch.parent.createSync(recursive: true);
+    var dataLines = <String>[];
+    for (final raw in body.split('\n')) {
+      final t = raw.trim();
+      if (t.isEmpty || t.startsWith('#')) continue;
+      if (t == '---') {
+        dataLines = <String>[];
         continue;
       }
-      lastDoc.add(index);
+      dataLines.add(t);
     }
-    patch.parent.createSync(recursive: true);
-    if (lastDoc.isEmpty) {
-      // Empty file or comments only: write the insert block after the comments.
-      final prefix = text.isEmpty ? '' : (text.endsWith('\n') ? '$text\n' : '$text\n\n');
+    if (dataLines.isEmpty) {
+      final prefix = body.isEmpty ? '' : (body.endsWith('\n') ? '$body\n' : '$body\n\n');
       patch.writeAsStringSync('$prefix$insertBlock\n');
       return;
     }
-    final firstLine = lines[lastDoc.first];
-    final first = firstLine.trim();
-    if (lastDoc.length == 1 && RegExp(r'^\[\s*\]\s*(#.*)?$').hasMatch(first)) {
-      // `[]` is a complete flow document; replace that line, never append a
-      // second document (which the host YAML parser rejects).
-      final out = <String>[
-        ...lines.sublist(0, lastDoc.first),
-        ...insertBlock.split('\n'),
-        ...lines.sublist(lastDoc.first + 1),
-      ];
+    final first = dataLines.first;
+    if (dataLines.length == 1 && first.startsWith('[]')) {
+      // `[]` is a complete flow document: replace that line in place, never
+      // append a second document (which the host YAML parser rejects).
+      final lines = body.split('\n');
+      final out = <String>[];
+      var replaced = false;
+      for (final line in lines) {
+        final t = line.trim();
+        if (!replaced && t.startsWith('[]')) {
+          out.addAll(insertBlock.split('\n'));
+          replaced = true;
+        } else {
+          out.add(line);
+        }
+      }
       var joined = out.join('\n');
       while (joined.endsWith('\n\n')) {
         joined = joined.substring(0, joined.length - 1);
@@ -510,8 +504,8 @@ class GuestFs {
       return;
     }
     if (first.startsWith('[')) return; // non-empty flow sequence: leave alone
-    if (!RegExp(r'^-(\s|$)').hasMatch(first)) return; // unknown shape
-    final prefix = text.isEmpty ? '' : (text.endsWith('\n') ? '$text\n' : '$text\n\n');
+    if (!first.startsWith('-')) return; // unknown shape
+    final prefix = body.isEmpty ? '' : (body.endsWith('\n') ? '$body\n' : '$body\n\n');
     patch.writeAsStringSync('$prefix$insertBlock\n');
   }
 
@@ -540,14 +534,22 @@ class GuestFs {
       };
       final patch = File('${profile.path}/cordis.patch.yml');
       if (!patch.existsSync()) {
-        patch.writeAsStringSync('# Your patch layer for this dsh profile, applied after every bundle layer://n'
-            '# a top-level YAML array of loader patch entries (id-targeted config\n'
-            '# overrides, disables, and insert lists; `!!js` expressions allowed).\n'
-            '[]\n');
+        patch.writeAsStringSync('''
+# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; `!!js` expressions allowed).
+[]
+''');
       }
       final workspace = File('${profile.path}/pnpm-workspace.yaml');
       if (!workspace.existsSync()) {
-        workspace.writeAsStringSync('packages://n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n');
+        workspace.writeAsStringSync('''
+packages:
+  - .
+
+nodeLinker: hoisted
+autoInstallPeers: false
+''');
       }
     }
     final rawDependencies = manifest['dependencies'];
