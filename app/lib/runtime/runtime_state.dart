@@ -25,6 +25,13 @@ $_deviceInstructionsMarker
 /// Writes the shared agents AGENTS.md (loaded after DSH home's) so every new
 /// conversation knows about the device's root bridge and the Chinese-thinking
 /// rule, whatever preset or plugin is active.
+Future<void> ensureBundledPlugins() async {
+  try {
+    final guest = await GuestFs.local();
+    if (guest != null) await guest.ensureBundledPlugins();
+  } catch (_) {}
+}
+
 Future<void> ensureDeviceInstructions() async {
   try {
     final guest = await GuestFs.local();
@@ -218,6 +225,7 @@ class LocalRuntimeController extends Notifier<LocalRuntimeState> {
   /// after connecting (see connection_state.dart), so it can change without a restart.
   /// Keeps the current mode: in safe mode this starts safe mode again.
   Future<void> start() async {
+    await ensureBundledPlugins();
     await ensureDeviceInstructions();
     final settings = ref.read(settingsProvider);
     return _startOrReopen(
@@ -227,6 +235,7 @@ class LocalRuntimeController extends Notifier<LocalRuntimeState> {
 
   /// Starts in [mode]; [EngineMode.normal] from safe mode begins the two-minute trial.
   Future<void> startIn(EngineMode mode) async {
+    await ensureBundledPlugins();
     await ensureDeviceInstructions();
     final settings = ref.read(settingsProvider);
     return _startOrReopen(
