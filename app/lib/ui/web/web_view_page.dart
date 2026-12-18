@@ -712,6 +712,7 @@ class _WebViewPageState extends State<WebViewPage> {
               if (widget.dshWeb && widget.onSession != null) {
                 unawaited(_injectStateBridge());
               }
+              if (widget.dshWeb) unawaited(_diagnoseBlank(controller));
             },
             onWebResourceError: (error) {
               if (!mounted || _gone || controller != _controller) return;
@@ -748,6 +749,39 @@ class _WebViewPageState extends State<WebViewPage> {
     await _guard.attach(controller, dark: _dark, textZoom: _textZoom);
     if (!mounted || controller != _controller) return;
     await controller.loadRequest(widget.url).catchError((_) {});
+  }
+
+  /// DSH Web loaded (HTTP 2xx, `onPageFinished`) but drew nothing: show what
+  /// the page actually contains instead of an unexplained white screen.
+  Future<void> _diagnoseBlank(WebViewController controller) async {
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (!mounted || _gone || controller != _controller) return;
+    try {
+      final raw = await controller.runJavaScriptReturningResult(
+        "(() => { const root = document.getElementById('root'); const body = (document.body && document.body.innerText || '').trim(); "
+        "return JSON.stringify({ u: location.href.replace(/token=[^&]+/, 'token=***'), t: document.title, r: document.readyState, "
+        "b: body.length, h: root ? root.innerHTML.length : -1, o: document.documentElement.outerHTML.length, "
+        "e: (window.__dshWebErrors || []).slice(0, 3) }); })()",
+      );
+      var text = raw.toString();
+      if (text.startsWith('"') && text.endsWith('"')) {
+        try {
+          text = jsonDecode(text) as String;
+        } catch (_) {}
+      }
+      final info = jsonDecode(text);
+      if (info is! Map) return;
+      final bodyLen = info['b'];
+      final rootLen = info['h'];
+      if (bodyLen == 0 && rootLen is int && rootLen == 0) {
+        if (!mounted || _gone || controller != _controller) return;
+        _set(() {
+          _loading = false;
+          _error = '页面空白（HTTP 已加载但内容为空）: url=${info['u']} title=${info['t']} '
+              'ready=${info['r']} rootHtml=${info['h']} html=${info['o']}';
+        });
+      }
+    } catch (_) {}
   }
 
   void _onRendererGone(bool crashed) {
@@ -1616,3 +1650,4 @@ class DshWebState {
 
   final String? sessionId;
 }
+
