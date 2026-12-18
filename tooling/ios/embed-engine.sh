@@ -87,6 +87,14 @@ if [ -d "$ROOT/runtime/ios/system" ]; then
     cp "$ROOT/runtime/ios/system/$file" "$RESOURCES/dsh-runtime/system/"
   done
 fi
+# Plugin archives bundled with the App (`dsh-runtime/plugins/*.tgz`): installed
+# into the web profile by the app before the engine starts.
+if [ -d "$ROOT/runtime/ios/plugins" ]; then
+  mkdir -p "$RESOURCES/dsh-runtime/plugins"
+  for file in "$ROOT/runtime/ios/plugins"/*.tgz; do
+    [ -f "$file" ] && cp "$file" "$RESOURCES/dsh-runtime/plugins/"
+  done
+fi
 
 if [ "${CODE_SIGNING_ALLOWED:-YES}" = "NO" ] || [ -z "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
   exit 0
@@ -95,3 +103,4 @@ for item in NodeMobile.framework DshNodeHost.framework DshFlock.framework DshReq
   /usr/bin/codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" ${OTHER_CODE_SIGN_FLAGS:-} \
     --preserve-metadata=identifier,entitlements "$FRAMEWORKS/$item"
 done
+
