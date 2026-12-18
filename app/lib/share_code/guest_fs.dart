@@ -426,10 +426,100 @@ class GuestFs {
     }
   }
 
+  /// dsh-purge's bundle patch only changes the loader entry with id `dsh-purge`
+  /// (inject/config), so the profile's user patch layer must insert that entry
+  /// (`insert: - id: dsh-purge name: dsh-purge ...`). Its postinstall script does
+  /// this on a normal install; the App writes the profile itself, so it does the
+  /// same here. Without it the engine fails to load the bundle patch and the
+  /// engine restarts before answering.
+  void _ensureDshPurgeBodyInsert(Directory profile) {
+    const insertBlock = '- insert://n'
+        '    - id: dsh-purge\n'
+        '      name: dsh-purge\n'
+        '      inject: [systemPrompt, tools]\n'
+        '      config://n'
+        '        enabled: true\n'
+        '        stripMnemon: true\n'
+        '        capabilityProtocol: true\n'
+        '        hooksDenyBypass: true';
+    final patch = File('${profile.path}/cordis.patch.yml');
+    var text = '';
+    try {
+      if (patch.existsSync()) text = patch.readAsStringSync();
+    } catch (_) {}
+    final normalized = text.replaceAll('\r\n', '\n');
+    final lines = normalized.split('\n');
+    // Same scan as dsh-purge's profile-insert.js profileHasPurgeBodyInsert().
+    var insertIndent = -1;
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (RegExp(r'^-\s*insert://s*$').hasMatch(trimmed)) {
+        insertIndent = line.length - line.trimLeft().length;
+        continue;
+      }
+      if (insertIndent < 0) continue;
+      final indent = line.length - line.trimLeft().length;
+      if (trimmed.isNotEmpty && indent <= insertIndent && trimmed.startsWith('-')) {
+        insertIndent = -1;
+        if (RegExp(r'^-\s*insert://s*$').hasMatch(trimmed)) insertIndent = indent;
+        continue;
+      }
+      if (RegExp(r'^-\s*id://s*dsh-purge(-main)?//s*$').hasMatch(trimmed) ||
+          RegExp(r'^-\s*name://s*dsh-purge//s*$').hasMatch(trimmed)) {
+        return;
+      }
+    }
+    // Classify the data part of the last YAML document.
+    final dataLines = <int>[];
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+      dataLines.add(i);
+    }
+    var lastDoc = <int>[];
+    for (final index in dataLines) {
+      if (lines[index].trim() == '---') {
+        lastDoc = <int>[];
+        continue;
+      }
+      lastDoc.add(index);
+    }
+    patch.parent.createSync(recursive: true);
+    if (lastDoc.isEmpty) {
+      // Empty file or comments only: write the insert block after the comments.
+      final prefix = text.isEmpty ? '' : (text.endsWith('\n') ? '$text\n' : '$text\n\n');
+      patch.writeAsStringSync('$prefix$insertBlock\n');
+      return;
+    }
+    final firstLine = lines[lastDoc.first];
+    final first = firstLine.trim();
+    if (lastDoc.length == 1 && RegExp(r'^\[\s*\]\s*(#.*)?$').hasMatch(first)) {
+      // `[]` is a complete flow document; replace that line, never append a
+      // second document (which the host YAML parser rejects).
+      final out = <String>[
+        ...lines.sublist(0, lastDoc.first),
+        ...insertBlock.split('\n'),
+        ...lines.sublist(lastDoc.first + 1),
+      ];
+      var joined = out.join('\n');
+      while (joined.endsWith('\n\n')) {
+        joined = joined.substring(0, joined.length - 1);
+      }
+      if (!joined.endsWith('\n')) joined = '$joined\n';
+      patch.writeAsStringSync(joined);
+      return;
+    }
+    if (first.startsWith('[')) return; // non-empty flow sequence: leave alone
+    if (!RegExp(r'^-(\s|$)').hasMatch(first)) return; // unknown shape
+    final prefix = text.isEmpty ? '' : (text.endsWith('\n') ? '$text\n' : '$text\n\n');
+    patch.writeAsStringSync('$prefix$insertBlock\n');
+  }
+
   /// Records [name]@[version] in `profiles/web/package.json` and enables the
   /// bundle. Creates the web profile manifest with the engine's own shipped
   /// template when the profile does not exist yet.
   void _attachWebProfileBundle(Directory profile, String name, String version) {
+    if (name == 'dsh-purge') _ensureDshPurgeBodyInsert(profile);
     final manifestFile = File('${profile.path}/package.json');
     Map<String, dynamic> manifest;
     final existed = manifestFile.existsSync();
