@@ -143,6 +143,36 @@ class _PluginsScreenState extends ConsumerState<PluginsScreen> {
       if (path == null || guest == null) throw const FileSystemException('Plugin archive unavailable');
       final staged = await LocalPluginArchive.stage(File(path), guest);
       archive = staged;
+      if (Platform.isIOS) {
+        // The iOS engine refuses local archive installation (its plugin
+        // manager runs as the openharmony platform); the App writes the
+        // profile itself and the next engine start loads the bundle.
+        if (!mounted) return;
+        if (!currentHost()) {
+          messenger?.showBriefNotice(l10n.pluginsOperationHostChanged);
+          return;
+        }
+        final confirmedOnDevice = await showAppDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: Text(l10n.pluginsImportLocal),
+            scrollable: true,
+            content: Text(l10n.pluginsImportLocalConfirm(staged.name, staged.version)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+              FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.commonInstall)),
+            ],
+          ),
+        );
+        if (confirmedOnDevice != true || !mounted) return;
+        final installed = await guest.installPluginArchive(File(path));
+        if (installed == null) throw LocalPluginArchiveProblem.invalid;
+        keep = false;
+        messenger?.showSnackBar(SnackBar(
+          content: Text('${l10n.pluginsInstalledNamed(installed.name)}，完全退出并重新打开 XsDSH 后生效'),
+        ));
+        return;
+      }
       if (!mounted) return;
       if (!currentHost()) {
         messenger?.showBriefNotice(l10n.pluginsOperationHostChanged);
